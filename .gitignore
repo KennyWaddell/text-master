@@ -1,0 +1,10 @@
+# Dependencias / sistema
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Copias de seguridad y temporales
+*.bak
+*.tmp
+*.swp
+*~

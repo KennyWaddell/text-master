@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<!--
+  Text Master - Editor y limpiador de texto 100% local
+  Copyright (C) 2026 Kenny Waddell
+  Licencia: GNU General Public License v3.0 (ver LICENSE)
+-->
+<html lang="es" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:;">
+    <title>Text Master</title>
+    <meta name="description" content="Text Master: editor y limpiador de texto 100% local. Transforma, limpia, reemplaza, usa regex, procesa archivos por lotes y guarda recetas.">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="stylesheet" href="css/styles.css">
+    <script src="js/operations.js" defer></script>
+    <script src="js/zip.js" defer></script>
+    <script src="js/app.js" defer></script>
+</head>
+<body data-theme="dark">
+    <main class="app-main">
+        <!-- Header -->
+        <header class="app-header">
+            <div>
+                <h1 class="brand-title">
+                    <span class="brand-mark" aria-hidden="true">T</span>
+                    Text <span class="brand-title-accent">Master</span>
+                </h1>
+                <p class="brand-desc">Transforma, limpia y reemplaza texto al instante. Todo ocurre en tu navegador.</p>
+            </div>
+            <div class="header-actions">
+                <button id="btnTheme" type="button" class="btn btn-ghost" title="Cambiar tema (claro/oscuro)">☀️/🌙</button>
+                <button id="btnShortcuts" type="button" class="btn btn-ghost" title="Atajos de teclado (Ctrl+/)">Atajos</button>
+                <button id="btnUndo" type="button" class="btn btn-ghost" title="Deshacer (Ctrl+Z)">Deshacer</button>
+                <button id="btnRedo" type="button" class="btn btn-ghost" title="Rehacer (Ctrl+Y)">Rehacer</button>
+            </div>
+        </header>
+
+        <!-- Stats -->
+        <section class="stats-grid" aria-label="Estadísticas del texto">
+            <div class="stat"><span class="stat-label">Caracteres</span><span id="statChars" class="stat-value">0</span></div>
+            <div class="stat"><span class="stat-label">Caracteres (sin espacios)</span><span id="statCharsNoSpaces" class="stat-value">0</span></div>
+            <div class="stat"><span class="stat-label">Palabras</span><span id="statWords" class="stat-value">0</span></div>
+            <div class="stat"><span class="stat-label">Líneas</span><span id="statLines" class="stat-value">0</span></div>
+        </section>
+
+        <!-- Eliminación por categoría + diff -->
+        <details id="changesPanel" class="panel">
+            <summary>
+                <span class="summary-left">
+                    <span class="section-title">Cambios realizados</span>
+                    <span id="changeSummary" class="change-summary font-mono">Sin cambios aún</span>
+                </span>
+                <span class="hint-text">Ver detalle y diff</span>
+            </summary>
+            <div class="details-body">
+                <div id="removalBreakdown" class="removal-breakdown">
+                    <span class="muted-italic">Aquí verás qué se eliminó por categoría.</span>
+                </div>
+                <div class="btn-row">
+                    <button id="btnShowDiff" type="button" class="btn btn-ghost btn-sm">Ver diff antes/después</button>
+                    <button id="btnClearChanges" type="button" class="btn btn-ghost btn-sm">Reiniciar contador</button>
+                </div>
+            </div>
+        </details>
+
+        <!-- Text area -->
+        <div id="dropzone" class="dropzone">
+            <div class="editor-toolbar">
+                <label for="mainInput" class="section-title">Tu texto</label>
+                <div class="editor-file-actions">
+                    <span id="fileInfo" class="kbd-hint font-mono"></span>
+                    <button id="btnOpenFile" type="button" class="btn btn-ghost btn-xs">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/></svg>
+                        Abrir .txt / .md
+                    </button>
+                    <button id="btnQuickClear" type="button" class="btn btn-ghost btn-xs btn-danger-subtle" title="Limpiar texto y opciones">
+                        Limpiar
+                    </button>
+                    <input type="file" id="fileInput" accept=".txt,.md,.markdown,.csv,.log,.json,.js,.css,.html,.xml,.yml,.yaml,text/*" class="hidden">
+                </div>
+            </div>
+            <textarea
+                id="mainInput"
+                placeholder="Escribe, pega o arrastra aquí un archivo .txt / .md..."
+                class="editor-textarea"
+                spellcheck="false"
+            ></textarea>
+            <div class="status-badge-wrap">
+                <span id="statusBadge" class="status-badge">Listo</span>
+            </div>
+            <div id="dropOverlay" class="drop-overlay hidden">
+                Suelta el archivo para cargarlo
+            </div>
+        </div>
+
+        <!-- Presets -->
+        <section class="section-block section-block--tight">
+            <div class="row-between">
+                <h2 class="section-title">Presets rápidos</h2>
+                <p class="hint-text">Aplican una receta completa de un clic.</p>
+            </div>
+            <div id="presetBar" class="pill-bar">
+                <button type="button" class="preset-pill" data-preset="plain">🧼 Texto plano</button>
+                <button type="button" class="preset-pill" data-preset="markdown">📝 Limpiar Markdown</button>
+                <button type="button" class="preset-pill" data-preset="urlsSigns">🔗 URLs + signos</button>
+                <button type="button" class="preset-pill" data-preset="subtitles">🎬 Subtítulos/SRT</button>
+                <button type="button" class="preset-pill" data-preset="codeClean">💻 Limpiar código copiado</button>
+                <button type="button" class="preset-pill" data-preset="invisible">👻 Invisibles/espacios</button>
+                <button type="button" class="preset-pill" data-preset="whatsapp">💬 WhatsApp/Chat</button>
+                <button id="btnSavePreset" type="button" class="preset-pill preset-pill--dashed">+ Guardar preset</button>
+            </div>
+            <div id="customPresets" class="pill-bar"></div>
+        </section>
+
+        <hr class="divider">
+
+        <!-- Transform -->
+        <section class="section-block">
+            <div class="row-between">
+                <h2 class="section-title">Transformar</h2>
+                <p class="hint-text">Convierte el formato del texto con un clic.</p>
+            </div>
+            <div class="transform-grid">
+                <button type="button" data-action="upper" class="btn transform-btn">MAYÚSCULAS</button>
+                <button type="button" data-action="lower" class="btn transform-btn">minúsculas</button>
+                <button type="button" data-action="title" class="btn transform-btn">Capitalizar</button>
+                <button type="button" data-action="sentence" class="btn transform-btn">Tipo oración</button>
+                <button type="button" data-action="invert" class="btn transform-btn">iNVERTIR</button>
+                <button type="button" data-action="alternate" class="btn transform-btn">AlTeRnAr</button>
+                <button type="button" data-action="trim" class="btn transform-btn">Recortar bordes</button>
+            </div>
+        </section>
+
+        <hr class="divider">
+
+        <!-- Cleaning -->
+        <section class="section-block">
+            <div class="section-head section-head--row">
+                <div>
+                    <h2 class="section-title">Limpieza rápida</h2>
+                    <p class="section-sub">Elige qué quitar y aplícalo. Puedes combinar varias opciones.</p>
+                </div>
+                <div class="btn-row">
+                    <button id="btnSelectAllClean" type="button" class="btn btn-ghost btn-sm">Seleccionar todo</button>
+                    <button id="btnClearClean" type="button" class="btn btn-ghost btn-sm">Desmarcar todo</button>
+                </div>
+            </div>
+
+            <div class="panel clean-panel">
+                <div>
+                    <div class="sign-bar-head sign-bar-head--inline">
+                        <span class="hint-text">Signos sueltos: elige solo uno, varios o todos</span>
+                        <div class="btn-row">
+                            <button id="btnAllSigns" type="button" class="btn btn-ghost btn-xxs">Marcar todos</button>
+                            <button id="btnNoSigns" type="button" class="btn btn-ghost btn-xxs">Desmarcar</button>
+                        </div>
+                    </div>
+                    <div id="signOptions" class="sign-options"></div>
+                </div>
+
+                <div id="cleanOptions" class="clean-options"></div>
+
+                <div class="clean-actions">
+                    <button id="btnApplyClean" type="button" class="btn-apply-clean">
+                        Aplicar limpieza seleccionada
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <hr class="divider">
+
+        <!-- Replace -->
+        <section class="section-block">
+            <div class="section-head section-head--row">
+                <div>
+                    <h2 class="section-title">Buscar y reemplazar</h2>
+                    <p class="section-sub">Los cambios se aplican sobre el texto actual, así puedes encadenar reemplazos.</p>
+                </div>
+                <div class="options-row">
+                    <label class="check-label">
+                        <input type="checkbox" id="replaceCaseSensitive" class="accent-blue">
+                        <span>Coincidir mayúsculas/minúsculas</span>
+                    </label>
+                    <span id="replaceCount" class="font-mono">0 cambios</span>
+                </div>
+            </div>
+
+            <div class="grid-3-form">
+                <div class="input-wrap">
+                    <span class="input-prefix font-mono">Buscar:</span>
+                    <input type="text" id="findInput" aria-label="Texto a buscar" class="text-input text-input--pl-16 text-input--blue" placeholder="ej. - o * o palabra">
+                </div>
+                <div class="input-wrap">
+                    <span class="input-prefix font-mono">Por:</span>
+                    <input type="text" id="replaceInput" aria-label="Texto de reemplazo" class="text-input text-input--pl-12 text-input--blue" placeholder="(vacío para eliminar)">
+                </div>
+                <button id="btnReplace" type="button" class="btn-primary">
+                    Reemplazar
+                </button>
+            </div>
+            <div class="shortcuts-row">
+                <span class="hint-text">Ejemplos:</span>
+                <button type="button" data-replace-example="hyphens" class="btn btn-ghost btn-xs">Guiones → espacio</button>
+                <button type="button" data-replace-example="tabs" class="btn btn-ghost btn-xs">Tab → espacio</button>
+                <button type="button" data-replace-example="quotes" class="btn btn-ghost btn-xs">Comillas “ → "</button>
+                <button type="button" data-replace-example="semicolons" class="btn btn-ghost btn-xs">; → ,</button>
+                <span class="hint-text ml-auto">Deja “Por” vacío para borrar lo encontrado.</span>
+            </div>
+        </section>
+
+        <hr class="divider">
+
+        <!-- Quitar solo X caracteres -->
+        <details id="customRemovePanel" class="panel">
+            <summary>
+                <span class="summary-left">
+                    <span class="section-title">Quitar solo X caracteres</span>
+                </span>
+                <span class="hint-text">Borra caracteres o bloques exactos</span>
+            </summary>
+            <div class="details-body">
+                <div class="options-row">
+                    <label class="check-label">
+                        <input type="checkbox" id="customCaseSensitive" class="accent-emerald">
+                        <span>Distinguir mayúsculas</span>
+                    </label>
+                    <label class="check-label">
+                        <input type="checkbox" id="customMatchBlock" class="accent-emerald">
+                        <span>Bloquear como texto completo (por comas)</span>
+                    </label>
+                </div>
+
+                <div class="grid-2-form">
+                    <div class="input-wrap">
+                        <span class="input-prefix font-mono">Borrar:</span>
+                        <input type="text" id="customRemoveInput" aria-label="Caracteres o bloques a borrar" class="text-input text-input--pl-16 text-input--emerald font-mono" placeholder="ej. -_*#@   o   hola,adiós">
+                    </div>
+                    <button id="btnCustomRemove" type="button" class="btn-emerald">
+                        Quitar seleccionados
+                    </button>
+                </div>
+                <div class="shortcuts-row">
+                    <span class="hint-text">Atajos:</span>
+                    <button type="button" data-insert="-_*" class="btn btn-ghost btn-xs font-mono">- _ *</button>
+                    <button type="button" data-insert="#@$%&" class="btn btn-ghost btn-xs font-mono"># @ $ % &amp;</button>
+                    <button type="button" data-insert="[]{}()" class="btn btn-ghost btn-xs font-mono">[ ] { } ( )</button>
+                    <button type="button" data-insert="áéíóúñÁÉÍÓÚÑ" class="btn btn-ghost btn-xs">Acentos y ñ</button>
+                    <span id="customRemoveCount" class="ml-auto hint-text font-mono">0 caracteres a borrar</span>
+                </div>
+            </div>
+        </details>
+
+        <!-- Modo RegExp avanzado -->
+        <details id="regexPanel" class="panel">
+            <summary>
+                <span class="summary-left">
+                    <span class="section-title">Modo expresiones regulares</span>
+                </span>
+                <span id="regexStatus" class="regex-status font-mono">Patrón vacío</span>
+            </summary>
+            <div class="details-body">
+                <div class="grid-3-form">
+                    <div class="input-wrap">
+                        <span class="input-prefix input-prefix--violet font-mono">/…/</span>
+                        <input type="text" id="regexPattern" aria-label="Patrón de expresión regular" class="text-input text-input--pl-12 text-input--violet font-mono" placeholder="ej. \s{2,}|https?://\S+">
+                    </div>
+                    <div class="input-wrap">
+                        <span class="input-prefix input-prefix--violet font-mono">$1</span>
+                        <input type="text" id="regexReplace" aria-label="Reemplazo de expresión regular" class="text-input text-input--pl-10 text-input--violet font-mono" placeholder="reemplazo (vacío = borrar)">
+                    </div>
+                    <button id="btnRegexApply" type="button" class="btn-violet">
+                        Aplicar regex
+                    </button>
+                </div>
+
+                <div class="flags-bar">
+                    <span class="font-mono">Banderas:</span>
+                    <label class="check-label"><input type="checkbox" data-flag="i" class="accent-violet" checked><span><code>i</code> sin mayúsculas</span></label>
+                    <label class="check-label"><input type="checkbox" data-flag="g" class="accent-violet" checked><span><code>g</code> todas</span></label>
+                    <label class="check-label"><input type="checkbox" data-flag="m" class="accent-violet"><span><code>m</code> multilínea</span></label>
+                    <label class="check-label"><input type="checkbox" data-flag="s" class="accent-violet"><span><code>s</code> punto incluye salto</span></label>
+                    <label class="check-label"><input type="checkbox" data-flag="u" class="accent-violet" checked><span><code>u</code> unicode</span></label>
+                    <button id="btnRegexPreview" type="button" class="btn btn-ghost btn-xs ml-auto">Probar sin aplicar</button>
+                </div>
+
+                <div class="shortcuts-row">
+                    <span class="hint-text">Ejemplos:</span>
+                    <button type="button" data-regex-example="spaces" class="btn btn-ghost btn-xs">Espacios duplicados</button>
+                    <button type="button" data-regex-example="html" class="btn btn-ghost btn-xs">Quitar etiquetas HTML</button>
+                    <button type="button" data-regex-example="urls" class="btn btn-ghost btn-xs">Quitar URLs</button>
+                    <button type="button" data-regex-example="emails" class="btn btn-ghost btn-xs">Resaltar emails</button>
+                    <button type="button" data-regex-example="emptyLines" class="btn btn-ghost btn-xs">Quitar líneas vacías</button>
+                </div>
+
+                <div class="fav-row">
+                    <span class="hint-text">Favoritos:</span>
+                    <div id="regexFavorites" class="fav-list"></div>
+                    <button id="btnSaveRegexFav" type="button" class="btn btn-ghost btn-xs">+ Guardar regex</button>
+                </div>
+
+                <p class="hint-text">En el reemplazo admite <code>$1</code>, <code>$2</code> (grupos), <code>$&amp;</code> (coincidencia), <code>\n</code> y <code>\t</code>. Desmarca <code>g</code> para afectar solo a la primera coincidencia.</p>
+
+                <!-- Vista previa antes / después -->
+                <div id="regexPreview" class="regex-preview hidden">
+                    <div class="row-between">
+                        <span class="preview-title">Vista previa</span>
+                        <span id="previewStats" class="hint-text font-mono"></span>
+                    </div>
+                    <div class="preview-grid">
+                        <div>
+                            <p class="preview-label">Antes <span class="text-violet">(coincidencias resaltadas)</span></p>
+                            <pre id="previewBefore" class="preview-box font-mono"></pre>
+                        </div>
+                        <div>
+                            <p class="preview-label">Después <span class="text-accent">(resultado)</span></p>
+                            <pre id="previewAfter" class="preview-box font-mono"></pre>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </details>
+
+        <hr class="divider">
+
+        <!-- Historial de operaciones -->
+        <details id="historyPanel" class="panel">
+            <summary>
+                <span class="summary-left">
+                    <span class="section-title">Historial de operaciones</span>
+                    <span id="historyCount" class="count-pill font-mono">0</span>
+                </span>
+                <span class="hint-text">Receta reproducible</span>
+            </summary>
+            <div class="details-body">
+                <p class="hint-text">Cada acción queda registrada. Pega otro texto arriba y pulsa <em>Reproducir</em> para repetir todos los pasos sobre él.</p>
+                <ol id="operationLogList" class="op-log-list font-mono"></ol>
+                <div class="btn-row">
+                    <button id="btnReplayCurrent" type="button" class="btn btn-sm">Reproducir sobre el texto actual</button>
+                    <button id="btnReplayOriginal" type="button" class="btn btn-sm">Reproducir desde el original</button>
+                    <button id="btnCopyRecipe" type="button" class="btn btn-ghost btn-sm">Copiar receta</button>
+                    <button id="btnImportRecipe" type="button" class="btn btn-ghost btn-sm">Importar receta JSON</button>
+                    <button id="btnClearHistory" type="button" class="btn btn-ghost btn-sm ml-auto">Borrar historial</button>
+                </div>
+            </div>
+        </details>
+
+        <!-- Modo por lotes -->
+        <details id="batchPanel" class="panel">
+            <summary>
+                <span class="summary-left">
+                    <span class="section-title">Modo por lotes</span>
+                    <span id="batchCount" class="count-pill font-mono">0</span>
+                </span>
+                <span class="hint-text">Procesa varios archivos con la receta actual</span>
+            </summary>
+            <div class="details-body">
+                <p class="hint-text">Carga varios archivos, aplica el <strong>historial de operaciones</strong> actual sobre todos y descárgalos limpios. Si no hay historial, se usa la limpieza seleccionada arriba.</p>
+                <div class="btn-row">
+                    <button id="btnBatchAdd" type="button" class="btn btn-sm">Añadir archivos</button>
+                    <input type="file" id="batchFileInput" multiple accept=".txt,.md,.markdown,.csv,.log,.json,.js,.css,.html,.xml,.yml,.yaml,text/*" class="hidden">
+                    <button id="btnBatchRun" type="button" class="btn btn-emerald btn-sm">Procesar lote</button>
+                    <button id="btnBatchDownload" type="button" class="btn btn-sm">Descargar todo (.zip o individuales)</button>
+                    <button id="btnBatchClear" type="button" class="btn btn-ghost btn-sm ml-auto">Vaciar lote</button>
+                </div>
+                <div id="batchList" class="batch-list"></div>
+                <p id="batchStatus" class="hint-text font-mono"></p>
+            </div>
+        </details>
+
+        <!-- Actions -->
+        <div class="actions-grid">
+            <button id="btnCopy" type="button" class="btn-action btn-action--copy">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                Copiar
+            </button>
+            <div class="download-group">
+                <button id="btnDownload" type="button" class="btn-action btn-action--download">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+                    <span id="btnDownloadLabel">Descargar .txt</span>
+                </button>
+                <select id="downloadFormat" aria-label="Formato de descarga" class="download-select" title="Elegir extensión de descarga">
+                    <option value=".txt">.txt</option>
+                    <option value=".md">.md</option>
+                </select>
+            </div>
+            <button id="btnRestore" type="button" class="btn-action btn-action--restore">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                Restaurar original
+            </button>
+            <button id="btnClear" type="button" class="btn-action btn-action--danger">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                Limpiar todo
+            </button>
+        </div>
+
+        <p class="offline-note">Funciona 100 % offline en tu navegador. No se envía tu texto a ningún servidor.</p>
+    </main>
+
+    <footer class="app-footer">
+        © 2026 <a href="https://github.com/KennyWaddell" target="_blank" rel="noopener noreferrer" class="footer-link">Kenny Waddell</a> · Text Master · Licencia GPL-3.0
+    </footer>
+
+    <!-- Modal genérico -->
+    <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="modalTitle" class="modal-title"></h3>
+                <button id="modalClose" type="button" class="btn btn-ghost btn-sm">Cerrar</button>
+            </div>
+            <div id="modalBody" class="modal-body"></div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast opacity-0" role="status" aria-live="polite">
+        Acción completada
+    </div>
+</body>
+</html>
