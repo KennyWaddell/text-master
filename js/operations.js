@@ -52,11 +52,11 @@ function removeMarkdownSyntax(text) {
 }
 
 const CLEAN_OPTIONS = [
-    // Limpiezas estructurales primero: deben ejecutarse antes de quitar ':', '.', '/', '<>', '[]', etc.
-    { id: 'urls', label: 'URLs / enlaces', desc: 'Quita http(s):// y www.', fn: removeUrls },
+    // Limpiezas estructurales primero: Markdown/HTML antes de URLs, y todo antes de signos/símbolos sueltos.
     { id: 'mdLinks', label: 'Enlaces Markdown', desc: '[texto](url) → texto', fn: (t) => t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1') },
-    { id: 'mdSyntax', label: 'Sintaxis Markdown', desc: '#, **, `, >, listas', fn: removeMarkdownSyntax },
     { id: 'htmlTags', label: 'Etiquetas HTML', desc: 'Quita <tags>', fn: (t) => t.replace(/<[^>]+>/g, '') },
+    { id: 'mdSyntax', label: 'Sintaxis Markdown', desc: '#, **, `, >, listas', fn: removeMarkdownSyntax },
+    { id: 'urls', label: 'URLs / enlaces', desc: 'Quita http(s):// y www.', fn: removeUrls },
     ...SIGN_OPTIONS,
     { id: 'tildes', label: 'Tildes / acentos', desc: 'áéíóú → aeiou (respeta ñ)', fn: removeAccents },
     { id: 'enies', label: 'Ñ / ñ', desc: 'Convierte ñ en n', fn: (t) => t.replace(/ñ/g, 'n').replace(/Ñ/g, 'N') },
@@ -74,10 +74,11 @@ const CLEAN_OPTIONS = [
     { id: 'tabs', label: 'Tabulaciones → espacios', desc: '\\t por espacio', fn: (t) => t.replace(/\t+/g, ' ') },
     { id: 'lineBreaks', label: 'Saltos de línea → espacio', desc: 'Une todo en una línea', fn: (t) => t.replace(/[\r\n]+/g, ' ').replace(/[ \t]{2,}/g, ' ').trim() },
     { id: 'extraSpaces', label: 'Espacios duplicados', desc: 'Deja un solo espacio', fn: (t) => t.replace(/[ \t]{2,}/g, ' ') },
+    // Recortar cada línea antes de compactar líneas vacías y quitar duplicados.
+    { id: 'trimLines', label: 'Recortar cada línea', desc: 'Quita espacios al inicio/fin de líneas', fn: (t) => t.split(/\r?\n/).map(l => l.trim()).join('\n') },
     { id: 'emptyLines', label: 'Líneas vacías extra', desc: 'Compacta saltos de línea', fn: (t) => t.replace(/(\r?\n){3,}/g, '\n\n') },
     { id: 'allEmptyLines', label: 'Todas las líneas vacías', desc: 'Borra cualquier línea en blanco', fn: (t) => t.split(/\r?\n/).filter(l => l.trim() !== '').join('\n') },
     { id: 'duplicateLines', label: 'Líneas duplicadas', desc: 'Conserva solo la primera aparición', fn: (t) => Array.from(new Set(t.split(/\r?\n/))).join('\n') },
-    { id: 'trimLines', label: 'Recortar cada línea', desc: 'Quita espacios al inicio/fin de líneas', fn: (t) => t.split(/\r?\n/).map(l => l.trim()).join('\n') },
 ];
 
 const TRANSFORM_NAMES = {
@@ -107,7 +108,8 @@ const BUILTIN_PRESETS = {
         ops: [
             { kind: 'regex', pattern: '^\\d+\\s*$', replace: '', flags: 'gm' },
             { kind: 'regex', pattern: '\\d{2}:\\d{2}:\\d{2}[,.]\\d{3}\\s*-->\\s*\\d{2}:\\d{2}:\\d{2}[,.]\\d{3}.*$', replace: '', flags: 'gm' },
-            { kind: 'clean', ids: ['htmlTags', 'extraSpaces', 'emptyLines', 'trimLines'] },
+            { kind: 'clean', ids: ['htmlTags', 'extraSpaces', 'trimLines', 'emptyLines'] },
+            { kind: 'transform', action: 'trim' },
         ],
     },
     codeClean: { name: 'Limpiar código copiado', ops: [{ kind: 'clean', ids: ['invisible', 'nbsp', 'tabs', 'trimLines', 'emptyLines'] }] },
@@ -115,7 +117,7 @@ const BUILTIN_PRESETS = {
     whatsapp: {
         name: 'WhatsApp/Chat',
         ops: [
-            { kind: 'regex', pattern: '^\\[?\\d{1,2}[\\/\\.-]\\d{1,2}[\\/\\.-]\\d{2,4}[,\\s]+\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*[APap][Mm])?\\]?\\s*-?\\s*', replace: '', flags: 'gm' },
+            { kind: 'regex', pattern: '^\\[?\\d{1,2}[\\/\\.-]\\d{1,2}[\\/\\.-]\\d{2,4}[,\\s]+\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*[ap]\\.?\\s*m\\.?)?\\]?\\s*-?\\s*', replace: '', flags: 'gmi' },
             { kind: 'clean', ids: ['invisible', 'extraSpaces', 'emptyLines', 'trimLines'] },
         ],
     },
@@ -201,7 +203,7 @@ function cleanValue(text, selectedIds) {
 function replaceValue(text, op) {
     const { find, caseSensitive } = op;
     const replace = String(op.replace ?? '');
-    if (!find) return { text, count: 0 };
+    if (typeof find !== 'string' || !find) return { text, count: 0 };
     const flags = caseSensitive ? 'g' : 'gi';
     const regex = new RegExp(escapeRegExp(find), flags);
     let count = 0;
@@ -228,7 +230,9 @@ function replaceValue(text, op) {
 }
 
 function customRemoveValue(text, op) {
-    const targets = Array.isArray(op.targets) ? op.targets.filter(Boolean) : [];
+    const targets = Array.isArray(op.targets)
+        ? op.targets.filter(t => typeof t === 'string' && t.length > 0)
+        : [];
     const { caseSensitive } = op;
     if (!targets.length) return { text, count: 0 };
     const regex = new RegExp(targets.map(escapeRegExp).join('|'), caseSensitive ? 'g' : 'gi');
@@ -257,9 +261,13 @@ function regexReplacementValue(raw) {
 }
 
 function regexValue(text, op) {
+    if (typeof op.pattern !== 'string' || !op.pattern) {
+        return { text, count: 0, error: 'Regex inválida: patrón vacío o no válido' };
+    }
+    const flags = typeof op.flags === 'string' ? op.flags : '';
     let regex;
     try {
-        regex = new RegExp(op.pattern, op.flags);
+        regex = new RegExp(op.pattern, flags);
     } catch (err) {
         return { text, count: 0, error: 'Regex inválida: ' + err.message };
     }
@@ -278,8 +286,29 @@ const OPERATION_RUNNERS = {
     regex: (text, op) => regexValue(text, op),
 };
 
+function isValidOperation(op) {
+    if (!op || typeof op !== 'object' || Array.isArray(op)) return false;
+    if (typeof op.kind !== 'string' || !Object.prototype.hasOwnProperty.call(OPERATION_RUNNERS, op.kind)) return false;
+    switch (op.kind) {
+        case 'transform':
+            return typeof op.action === 'string' && Object.prototype.hasOwnProperty.call(TRANSFORM_NAMES, op.action);
+        case 'normalize':
+            return true;
+        case 'clean':
+            return Array.isArray(op.ids) && op.ids.every(id => typeof id === 'string');
+        case 'replace':
+            return typeof op.find === 'string' && op.find.length > 0;
+        case 'customRemove':
+            return Array.isArray(op.targets) && op.targets.every(t => typeof t === 'string');
+        case 'regex':
+            return typeof op.pattern === 'string' && op.pattern.length > 0 && (op.flags === undefined || typeof op.flags === 'string');
+        default:
+            return false;
+    }
+}
+
 function describeOperation(op) {
-    if (!op) return '';
+    if (!isValidOperation(op)) return 'Operación';
     switch (op.kind) {
         case 'transform': return TRANSFORM_NAMES[op.action] || 'Transformar';
         case 'normalize': return 'Normalizar espacios';
@@ -290,9 +319,13 @@ function describeOperation(op) {
             });
             return `Limpieza: ${names.length > 3 ? names.slice(0, 3).join(', ') + ` +${names.length - 3} más` : names.join(', ')}`;
         }
-        case 'replace': return `Reemplazar "${op.find}" → "${op.replace}"${op.caseSensitive ? ' (exacto)' : ''}`;
+        case 'replace': return `Reemplazar "${op.find}" → "${String(op.replace ?? '')}"${op.caseSensitive ? ' (exacto)' : ''}`;
         case 'customRemove': return `Quitar ${op.targets.length} ${op.blockMode ? 'bloque(s)' : 'carácter(es)'}: ${op.targets.join('').slice(0, 40)}`;
-        case 'regex': return `Regex /${op.pattern.slice(0, 45)}${op.pattern.length > 45 ? '…' : ''}/${op.flags} → "${op.replace.slice(0, 25)}"`;
+        case 'regex': {
+            const rep = String(op.replace ?? '');
+            const flags = typeof op.flags === 'string' ? op.flags : '';
+            return `Regex /${op.pattern.slice(0, 45)}${op.pattern.length > 45 ? '…' : ''}/${flags} → "${rep.slice(0, 25)}"`;
+        }
         default: return 'Operación';
     }
 }

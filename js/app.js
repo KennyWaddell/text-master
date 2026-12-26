@@ -221,7 +221,7 @@ function loadState() {
             });
         }
         if (Array.isArray(data.operationLog)) {
-            operationLog = data.operationLog.filter(op => op && typeof op === 'object' && OPERATION_RUNNERS[op.kind]);
+            operationLog = data.operationLog.filter(isValidOperation);
         }
         if (typeof data.loadedFileName === 'string') {
             loadedFileName = data.loadedFileName;
@@ -234,7 +234,7 @@ function loadState() {
                 .map(p => ({
                     id: p.id,
                     name: p.name.slice(0, 40),
-                    ops: p.ops.filter(op => op && typeof op === 'object' && OPERATION_RUNNERS[op.kind]),
+                    ops: p.ops.filter(isValidOperation),
                 }))
                 .filter(p => p.ops.length > 0);
         }
@@ -501,8 +501,8 @@ function renderChangeReport(report) {
 }
 
 function executeOperation(op, { silent = false } = {}) {
+    if (!isValidOperation(op)) return false;
     const runner = OPERATION_RUNNERS[op.kind];
-    if (!runner) return false;
     const before = inputArea.value;
     const res = runner(before, op);
     if (res.error) { if (!silent) showToast(res.error, 'error'); return false; }
@@ -542,9 +542,9 @@ function renderOperationLog() {
 function applyOperationSequence(ops) {
     let applied = 0;
     for (const op of ops) {
+        if (!isValidOperation(op)) continue;
         const before = inputArea.value;
         const runner = OPERATION_RUNNERS[op.kind];
-        if (!runner) continue;
         const res = runner(before, op);
         if (res.error || !res.count || res.text === before) continue;
         pushHistoryEntry(before, op);
@@ -917,7 +917,7 @@ function applyImportedRecipe(raw) {
         const parsed = JSON.parse(extractRecipeJson(raw));
         const ops = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.ops) ? parsed.ops : null);
         if (!ops) throw new Error('Formato inválido');
-        const valid = ops.filter(op => op && typeof op === 'object' && OPERATION_RUNNERS[op.kind]);
+        const valid = ops.filter(isValidOperation);
         if (!valid.length) throw new Error('No se encontraron operaciones válidas');
         if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
         operationLog = valid.slice(-100);
@@ -960,7 +960,7 @@ function renderBatchList() {
         const meta = el('div', 'batch-meta');
         meta.appendChild(el('div', 'batch-name', f.name));
         const status = f.status === 'done'
-            ? `✅ ${f.appliedSteps || 0} pasos · Δ${f.removed} chars`
+            ? `✅ ${f.appliedSteps || 0} paso${f.appliedSteps === 1 ? '' : 's'} · Δ${f.removed} chars`
             : f.status === 'error' ? '❌ error' : '⏳ pendiente';
         meta.appendChild(el('div', 'batch-sub', `${f.content.length} chars · ${status}`));
 
@@ -1006,6 +1006,7 @@ function getRecipeForBatch() {
 }
 
 function runBatch() {
+    if (!batchFiles.length) { showToast('Añade al menos un archivo al lote', 'warn'); return; }
     const ops = getRecipeForBatch();
     if (!ops.length) { showToast('No hay receta ni limpieza seleccionada para aplicar', 'warn'); return; }
     let processed = 0;
@@ -1014,8 +1015,8 @@ function runBatch() {
         let changedChars = 0;
         let appliedSteps = 0;
         for (const op of ops) {
+            if (!isValidOperation(op)) continue;
             const runner = OPERATION_RUNNERS[op.kind];
-            if (!runner) continue;
             const res = runner(text, op);
             if (res.error || !res.count || res.text === text) continue;
             changedChars += Math.abs(text.length - res.text.length);
@@ -1052,21 +1053,39 @@ function downloadBlob(blob, name) {
     URL.revokeObjectURL(url);
 }
 
+function uniqueBatchOutName(name, used) {
+    const candidate = batchOutName(name);
+    if (!used.has(candidate)) {
+        used.add(candidate);
+        return candidate;
+    }
+    const dot = candidate.lastIndexOf('.');
+    const base = dot > 0 ? candidate.slice(0, dot) : candidate;
+    const ext = dot > 0 ? candidate.slice(dot) : '';
+    let n = 2;
+    while (used.has(`${base}_${n}${ext}`)) n++;
+    const unique = `${base}_${n}${ext}`;
+    used.add(unique);
+    return unique;
+}
+
 async function downloadBatch() {
     const done = batchFiles.filter(f => f.status === 'done' && typeof f.result === 'string');
     if (!done.length) { showToast('Primero procesa el lote', 'warn'); return; }
-    if (done.length > 1) {
+    const usedNames = new Set();
+    const entries = done.map(f => ({ name: uniqueBatchOutName(f.name, usedNames), content: f.result }));
+    if (entries.length > 1) {
         try {
-            const zip = makeZipStore(done.map(f => ({ name: batchOutName(f.name), content: f.result })));
+            const zip = makeZipStore(entries);
             downloadBlob(zip, `text-master-lote-${Date.now()}.zip`);
-            showToast(`ZIP descargado (${done.length} archivos)`);
+            showToast(`ZIP descargado (${entries.length} archivos)`);
             return;
         } catch {
-            // fallback a descargas individuales
+            showToast('No se pudo crear el ZIP; descargando archivos sueltos', 'warn');
         }
     }
-    done.forEach((f, i) => setTimeout(() => downloadBlob(new Blob([f.result], { type: 'text/plain;charset=utf-8' }), batchOutName(f.name)), i * 150));
-    showToast(`Descargados ${done.length} archivo(s)`);
+    entries.forEach((f, i) => setTimeout(() => downloadBlob(new Blob([f.content], { type: 'text/plain;charset=utf-8' }), f.name), i * 150));
+    showToast(`Descargados ${entries.length} archivo(s)`);
 }
 
 // --- Acciones ---
@@ -1256,6 +1275,8 @@ function bindEvents() {
         const mod = e.ctrlKey || e.metaKey;
         const key = e.key.toLowerCase();
         if (key === 'escape') { closeModal(); return; }
+        // Evitar ejecutar atajos globales sobre el editor oculto cuando hay un modal abierto.
+        if (!document.getElementById('modalBackdrop').classList.contains('hidden')) return;
         if (mod && key === 'z' && !e.shiftKey) {
             if (document.activeElement === inputArea) return;
             e.preventDefault();
@@ -1426,6 +1447,7 @@ function bindEvents() {
         if (loadBtn) {
             const f = batchFiles[Number(loadBtn.dataset.batchLoad)];
             if (f) {
+                if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
                 inputArea.value = f.result ?? f.content;
                 originalText = f.content;
                 loadedFileName = f.name;
@@ -1448,6 +1470,9 @@ function bindEvents() {
         if (remBtn) {
             batchFiles.splice(Number(remBtn.dataset.batchRemove), 1);
             renderBatchList();
+            document.getElementById('batchStatus').textContent = batchFiles.length
+                ? `${batchFiles.length} archivo(s) en lote.`
+                : 'Lote vacío.';
         }
     });
 

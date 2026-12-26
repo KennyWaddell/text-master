@@ -528,9 +528,72 @@ test3('allEmptyLines and duplicateLines work', () => {
   assert(r2 === 'uno\ndos\ntres', 'duplicateLines=' + JSON.stringify(r2));
 });
 
+test3('plain preset cleans formatted URLs, autolinks, and markdown links', () => {
+  const input = '**https://x.com** y `https://y.com` y <https://z.com> y [Docs](https://d.com) y <a href="https://a.com">Ver</a> y *https://b.com* y ~~https://c.com~~';
+  run(`inputArea.value=${JSON.stringify(input)}; originalText=null; lastManualSnapshot=inputArea.value;`);
+  run(`runPreset('plain')`);
+  const out = get('mainInput').value;
+  assert(out === 'y y y Docs y Ver y y', 'got=' + JSON.stringify(out));
+});
+
+test3('trimLines runs before duplicateLines and emptyLines', () => {
+  const dup = run(`cleanValue('hola \\nhola', ['duplicateLines', 'trimLines']).text`);
+  assert(dup === 'hola', 'dup=' + JSON.stringify(dup));
+  const emp = run(`cleanValue('a\\n   \\n   \\nb', ['emptyLines', 'trimLines']).text`);
+  assert(emp === 'a\n\nb', 'emp=' + JSON.stringify(emp));
+});
+
+test3('subtitles and whatsapp presets handle real CRLF and iOS ES formats', () => {
+  const srt = '1\r\n00:00:01,000 --> 00:00:03,000\r\n<i>Hola</i>\r\n\r\n2\r\n00:00:04,000 --> 00:00:06,000\r\nMundo';
+  run(`inputArea.value=${JSON.stringify(srt)}; originalText=null; lastManualSnapshot=inputArea.value;`);
+  run(`runPreset('subtitles')`);
+  assert(get('mainInput').value === 'Hola\n\nMundo', 'srt=' + JSON.stringify(get('mainInput').value));
+
+  const wa = '[12/05/26, 2:30:15 p. m.] Juan: Hola\n12/05/2026, 14:30 - Ana: Hey';
+  run(`inputArea.value=${JSON.stringify(wa)}; originalText=null; lastManualSnapshot=inputArea.value;`);
+  run(`runPreset('whatsapp')`);
+  assert(get('mainInput').value === 'Juan: Hola\nAna: Hey', 'wa=' + JSON.stringify(get('mainInput').value));
+});
+
+test3('isValidOperation rejects prototype keys and malformed recipes safely', () => {
+  assert(run(`isValidOperation({kind:'toString'})`) === false, 'toString');
+  assert(run(`isValidOperation({kind:'constructor'})`) === false, 'constructor');
+  assert(run(`isValidOperation({kind:'transform', action:'toString'})`) === false, 'bad action');
+  assert(run(`isValidOperation({kind:'clean', ids:'not-array'})`) === false, 'bad ids');
+  assert(run(`isValidOperation({kind:'replace', find:123, replace:'x'})`) === false, 'bad find');
+  assert(run(`isValidOperation({kind:'customRemove', targets:[123]})`) === false, 'bad targets');
+  assert(run(`isValidOperation({kind:'regex', pattern:null, flags:'g'})`) === false, 'bad pattern');
+  assert(run(`isValidOperation({kind:'clean', ids:['urls']})`) === true, 'valid clean');
+  assert(run(`replaceValue('abc', {find:123, replace:'x'}).text`) === 'abc', 'replace guard');
+  assert(run(`customRemoveValue('abc', {targets:[123, null]}).text`) === 'abc', 'customRemove guard');
+  assert(run(`describeOperation({kind:'clean', ids:'bad'})`) === 'Operación', 'describe guard');
+  assert(run(`applyImportedRecipe(JSON.stringify([{kind:'toString'},{kind:'clean',ids:'bad'}]))`) === false, 'import rejects hostile');
+});
+
+test3('uniqueBatchOutName deduplicates colliding ZIP filenames', () => {
+  const names = run(`(function(){ const u=new Set(); return ['a.txt','a.txt','a!.txt','a?.txt'].map(n=>uniqueBatchOutName(n,u)); })()`);
+  assert(names.length === 4 && new Set(names).size === 4, 'names=' + JSON.stringify(names));
+});
+
+test3('quick clear keeps history, modal blocks global shortcuts, and empty batch warns', () => {
+  run(`inputArea.value='texto'; originalText='texto'; lastManualSnapshot='texto'; operationLog=[{kind:'transform',action:'upper'}]; historyStack=[]; redoStack=[]; redoOperations=[];`);
+  get('btnQuickClear').click();
+  assert(get('mainInput').value === '', 'cleared');
+  assert(run(`operationLog.filter(Boolean).length`) === 1, 'history kept');
+  run(`undo()`);
+  assert(get('mainInput').value === 'texto', 'undo restored');
+
+  run(`theme='dark'; openModal('Test', 'body');`);
+  run(`document.dispatch('keydown', { key: 'd', ctrlKey: true, preventDefault(){ } });`);
+  assert(run(`theme`) === 'dark', 'Ctrl+D blocked while modal open');
+  run(`document.dispatch('keydown', { key: 'Escape', preventDefault(){ } });`);
+  assert(get('modalBackdrop').classList.contains('hidden'), 'Escape closes modal');
+
+  run(`batchFiles=[]; operationLog=[{kind:'transform',action:'upper'}]; runBatch();`);
+  assert(get('toast').textContent.includes('Añade al menos un archivo'), 'empty batch toast=' + get('toast').textContent);
+});
+
 for (const [status, name, err] of results3) console.log(status.padEnd(4), name + (err ? ' -> ' + err : ''));
-console.log(`\n${results3.filter(r => r[0] === 'PASS').length}/${results3.length} passed (pass 2 + QA)`);
-if (results3.some(r => r[0] === 'FAIL')) process.exit(1);
-const failed3 = results3.filter(r=>r[0]==='FAIL');
-console.log(`\n${results3.length-failed3.length}/${results3.length} passed (pass 2)`);
+const failed3 = results3.filter(r => r[0] === 'FAIL');
+console.log(`\n${results3.length - failed3.length}/${results3.length} passed (pass 2 + QA)`);
 if (failed3.length) process.exit(1);
